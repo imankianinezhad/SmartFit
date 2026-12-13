@@ -21,8 +21,8 @@ export function recalcEntry(e: FoodLogEntry, quantity: number, unit: UnitId): Fo
   if (e.recipeId) {
     const r = getRecipe(e.recipeId)
     if (!r) return e
-    const servings = recipeServingsFor(r, quantity, unit)
-    return { ...e, quantity, unit, servings: Math.round(servings * 100) / 100, grams: Math.round(recipeServingWeight(r) * servings) }
+    const servings = recipeServingsFor(r, quantity, unit, e.adapt)
+    return { ...e, quantity, unit, servings: Math.round(servings * 100) / 100, grams: Math.round(recipeServingWeight(r, e.adapt) * servings) }
   }
   const f = e.foodId ? getFood(e.foodId) : undefined
   if (!f) return e
@@ -48,7 +48,7 @@ function EntryRow({ e, onChange, onDelete }: { e: FoodLogEntry; onChange: (e: Fo
       <div className="flex items-center gap-2">
         <Input type="number" min={0} step="any" className="h-9 w-20" value={e.quantity} aria-label={t('log.quantity')} onChange={(ev) => onChange(recalcEntry(e, Math.max(0, Number(ev.target.value)), e.unit))} />
         <Select className="h-9 min-w-0 flex-1 sm:w-40 sm:flex-none" value={e.unit} aria-label={t('log.unit')} onChange={(ev) => onChange(recalcEntry(e, e.quantity, ev.target.value as UnitId))}>
-          {units.map((u) => <option key={u} value={u}>{unitLabel(u, r ? (u === 'serving' ? recipeServingWeight(r) : RECIPE_UNIT_G[u]) : f ? unitGrams(f, u) : undefined)}</option>)}
+          {units.map((u) => <option key={u} value={u}>{unitLabel(u, r ? (u === 'serving' ? recipeServingWeight(r, e.adapt) : RECIPE_UNIT_G[u]) : f ? unitGrams(f, u) : undefined)}</option>)}
         </Select>
         <Button variant="ghost" size="icon" onClick={onDelete} aria-label={t('common.delete')}><Trash2 className="h-4 w-4 text-rose-500" /></Button>
       </div>
@@ -71,7 +71,7 @@ export default function FoodLogPage() {
   const slots = SLOT_ORDER.filter((s) => data.profile?.mealSlots.includes(s) || s === 'pre_workout' || s === 'post_workout' || entries.some((e) => e.slot === s))
 
   const add = (slot: MealSlot, r: PickResult) => {
-    const entry: FoodLogEntry = { id: uid(), date, slot, foodId: r.foodId, recipeId: r.recipeId, quantity: r.quantity, unit: r.unit, grams: r.grams, servings: r.servings, createdAt: new Date().toISOString() }
+    const entry: FoodLogEntry = { id: uid(), date, slot, foodId: r.foodId, recipeId: r.recipeId, adapt: r.adapt, quantity: r.quantity, unit: r.unit, grams: r.grams, servings: r.servings, createdAt: new Date().toISOString() }
     update(['foodLog'], (d) => ({ ...d, foodLog: [...d.foodLog, entry] }))
     setPickSlot(null)
     toast(t('log.added'))
@@ -88,7 +88,7 @@ export default function FoodLogPage() {
     const newEntries: FoodLogEntry[] = planDay.meals.flatMap((m) => m.items.map((it) => {
       if (it.kind === 'recipe') {
         const r = getRecipe(it.refId)!
-        return { id: uid(), date, slot: m.slot, recipeId: it.refId, quantity: it.amount, unit: 'serving' as UnitId, servings: it.amount, grams: Math.round(recipeServingWeight(r) * it.amount), createdAt: new Date().toISOString() }
+        return { id: uid(), date, slot: m.slot, recipeId: it.refId, adapt: it.adapt, quantity: it.amount, unit: 'serving' as UnitId, servings: it.amount, grams: Math.round(recipeServingWeight(r, it.adapt) * it.amount), createdAt: new Date().toISOString() }
       }
       return { id: uid(), date, slot: m.slot, foodId: it.refId, quantity: it.amount, unit: 'g' as UnitId, grams: it.amount, createdAt: new Date().toISOString() }
     }))

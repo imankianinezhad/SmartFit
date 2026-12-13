@@ -1,6 +1,7 @@
 import type { DayPlan, FitnessGoal, MealPlan, MealSlot, MealType, Nutrients, PlanItem, PlannedMeal, Profile, Recipe, WorkoutLog } from '@/types'
 import { RECIPES, type RecipeWithWeight } from '@/data/recipes'
 import { addNutrients, computeTargets, emptyNutrients, scaleNutrients } from './nutrition'
+import { adaptFor } from './adapt'
 import { effectiveIngredients, foodAllowed, foodNutrients, getFood, getRecipe, recipeAllowed, recipePerServing } from './foods'
 import { addDays, uid } from '@/lib/utils'
 
@@ -95,7 +96,7 @@ export function slotsForDay(profile: Profile, training: boolean, kcal: number, w
 export function itemNutrients(item: PlanItem): Nutrients {
   if (item.kind === 'recipe') {
     const r = getRecipe(item.refId)
-    return r ? scaleNutrients(recipePerServing(r, item.subs), item.amount) : emptyNutrients()
+    return r ? scaleNutrients(recipePerServing(r, item.subs, item.adapt), item.amount) : emptyNutrients()
   }
   const f = getFood(item.refId)
   return f ? foodNutrients(f, item.amount) : emptyNutrients()
@@ -120,16 +121,26 @@ export function coverage(r: Recipe, have: string[]): { ratio: number; missing: s
   return { ratio: matched.length / core.length, missing, matched }
 }
 
-function goalFit(per: Nutrients, goal: FitnessGoal): number {
-  const pShare = per.kcal ? (per.protein * 4) / per.kcal : 0 // 0–1
+/**
+ * How well one serving fits the goal (0–1). Weight/fat loss reward a high protein share, fibre, fewer calories
+ * per serving and a lower share of energy from fat and carbohydrate.
+ */
+export function goalFit(per: Nutrients, goal: FitnessGoal): number {
+  const kcal = Math.max(per.kcal, 1)
+  const pShare = (per.protein * 4) / kcal
+  const fShare = (per.fat * 9) / kcal
+  const cShare = (per.carbs * 4) / kcal
   const fiber = Math.min(1, per.fiber / 8)
+  const lowKcal = per.kcal <= 450 ? 1 : per.kcal >= 750 ? 0 : (750 - per.kcal) / 300
+  const lowFat = fShare <= 0.25 ? 1 : fShare >= 0.45 ? 0 : (0.45 - fShare) / 0.2
+  const lowCarb = cShare <= 0.35 ? 1 : cShare >= 0.6 ? 0 : (0.6 - cShare) / 0.25
   switch (goal) {
+    case 'weight_loss':
+      return Math.min(1, pShare / 0.35) * 0.35 + lowKcal * 0.2 + lowFat * 0.15 + lowCarb * 0.15 + fiber * 0.15
+    case 'fat_loss':
+      return Math.min(1, pShare / 0.4) * 0.45 + lowKcal * 0.15 + lowFat * 0.15 + lowCarb * 0.1 + fiber * 0.15
     case 'muscle_gain':
       return Math.min(1, pShare / 0.3) * 0.8 + 0.2 * Math.min(1, per.kcal / 600)
-    case 'fat_loss':
-      return Math.min(1, pShare / 0.35) * 0.7 + fiber * 0.3
-    case 'weight_loss':
-      return Math.min(1, pShare / 0.3) * 0.5 + fiber * 0.3 + (per.kcal < 500 ? 0.2 : 0)
     default:
       return Math.min(1, pShare / 0.25) * 0.5 + fiber * 0.5
   }
@@ -147,6 +158,8 @@ export interface RecommendInput {
   mealType?: MealType | 'any'
   cuisine?: string
   profile: Pick<Profile, 'diet' | 'allergies' | 'intolerances' | 'equipment'>
+  /** Goal adaptation to evaluate recipes with (null = original recipes). */
+  adapt?: FitnessGoal | null
 }
 
 export interface Recommendation {
@@ -165,12 +178,12 @@ export function recommendRecipes(input: RecommendInput): Recommendation[] {
     if (input.cuisine && input.cuisine !== 'any' && r.cuisine !== input.cuisine) continue
     if (!recipeAllowed(r, input.profile, input.avoid)) continue
     if (input.maxMinutes && r.prepMin + r.cookMin > input.maxMinutes) continue
-    const per = recipePerServing(r)
+    const per = recipePerServing(r, {}, input.adapt)
     if (input.maxKcal && per.kcal > input.maxKcal) continue
     if (input.minProtein && per.protein < input.minProtein) continue
     const cov = coverage(r, input.have)
     const eqOk = !r.equipment?.length || !input.profile.equipment.length || r.equipment.some((e) => input.profile.equipment.includes(e))
-    const score = (input.have.length ? cov.ratio * 0.6 : 0) + goalFit(per, input.goal) * (input.have.length ? 0.35 : 0.9) + (eqOk ? 0.05 : -0.1)
+    const score = (input.have.length ? cov.ratio * 0.55 : 0) + goalFit(per, input.goal) * (input.have.length ? 0.4 : 0.9) + (eqOk ? 0.05 : -0.1)
     out.push({ recipe: r, per, score, coverage: cov.ratio, missing: cov.missing, matched: cov.matched })
   }
   return out.sort((a, b) => b.score - a.score)
@@ -195,15 +208,18 @@ function candidatesFor(slot: MealSlot, ctx: PlanContext) {
 
 function pickRecipe(slot: MealSlot, kcalTarget: number, proteinTarget: number, ctx: PlanContext, exclude: Set<string>) {
   const cands = candidatesFor(slot, ctx).filter((r) => !exclude.has(r.id))
+  const adapt = adaptFor(ctx.profile)
   const scored = cands.map((r) => {
-    const per = recipePerServing(r)
+    const per = recipePerServing(r, {}, adapt)
     const maxS = SLOT_MEALTYPE[slot] === 'snack' ? 2 : 2.5
     const servings = Math.min(maxS, Math.max(0.5, roundQ(kcalTarget / Math.max(per.kcal, 1))))
     const kcal = per.kcal * servings
     const protein = per.protein * servings
     const kcalErr = Math.abs(kcal - kcalTarget) / Math.max(kcalTarget, 1)
     const protErr = Math.max(0, proteinTarget - protein) / Math.max(proteinTarget, 1)
-    let score = 1 - kcalErr * 1.2 - protErr * 1.0 + goalFit(per, ctx.profile.goal) * 0.4
+    // Too much protein crowds out carbs/fat and exceeds the evidence-based range; tolerate up to +25%.
+    const protExcess = Math.max(0, protein - proteinTarget * 1.25) / Math.max(proteinTarget, 1)
+    let score = 1 - kcalErr * 1.2 - protErr * 1.0 - protExcess * 0.8 + goalFit(per, ctx.profile.goal) * 0.6
     if (slot === 'pre_workout') score += (per.carbs * 4) / Math.max(per.kcal, 1) * 0.6 - (per.fat * 9) / Math.max(per.kcal, 1) * 0.5
     if (slot === 'post_workout') score += Math.min(1, protein / 25) * 0.5
     const usedCount = ctx.used?.get(r.id) ?? 0
@@ -240,7 +256,7 @@ export function generateDay(input: GenerateDayInput, ctx: PlanContext): DayPlan 
     }
     used.add(pick.r.id)
     ctx.used?.set(pick.r.id, (ctx.used.get(pick.r.id) ?? 0) + 1)
-    meals.push({ slot, time, items: [{ kind: 'recipe', refId: pick.r.id, amount: pick.servings }] })
+    meals.push({ slot, time, items: [{ kind: 'recipe', refId: pick.r.id, amount: pick.servings, adapt: adaptFor(ctx.profile) }] })
   }
   const day: DayPlan = { date: input.date, training: input.training, workoutTime: input.training ? input.workoutTime || ctx.profile.workoutTime : undefined, targetKcal: t.calories, targetProtein: t.proteinG, meals }
   balanceDay(day, ctx.profile)
@@ -269,6 +285,45 @@ export function balanceDay(day: DayPlan, profile: Profile) {
       for (const it of m.items) if (it.kind === 'recipe') it.amount = Math.max(0.5, Math.min(3, roundQ(it.amount * factor)))
     }
   }
+  limitProtein(day, profile)
+}
+
+/** Fibre-rich carbohydrate sides used to replace excess protein calories. */
+const CARB_SIDES: { id: string; slots: MealSlot[]; maxG: number }[] = [
+  { id: 'berries', slots: ['morning_snack', 'afternoon_snack', 'evening_snack', 'breakfast'], maxG: 200 },
+  { id: 'apple', slots: ['morning_snack', 'afternoon_snack', 'evening_snack', 'pre_workout'], maxG: 200 },
+  { id: 'banana', slots: ['pre_workout', 'breakfast', 'morning_snack', 'afternoon_snack'], maxG: 150 },
+  { id: 'brown_rice_cooked', slots: ['lunch', 'dinner', 'post_workout'], maxG: 200 },
+  { id: 'oats', slots: ['breakfast'], maxG: 60 },
+]
+
+/**
+ * Keep protein within ~+20% of the target: when recipes are very protein-dense, shrink the protein-heaviest
+ * servings and make up the calories with fruit or whole grains the profile can eat.
+ */
+function limitProtein(day: DayPlan, profile: Profile) {
+  let tot = dayNutrients(day)
+  if (tot.protein <= day.targetProtein * 1.2) return
+  const recipeItems = day.meals.flatMap((m) => m.items.filter((i) => i.kind === 'recipe').map((it) => ({ it, n: itemNutrients(it) })))
+  recipeItems.sort((a, b) => b.n.protein / Math.max(b.n.kcal, 1) - a.n.protein / Math.max(a.n.kcal, 1))
+  for (const { it } of recipeItems) {
+    if (tot.protein <= day.targetProtein * 1.12) break
+    const before = it.amount
+    it.amount = Math.max(0.5, roundQ(it.amount * 0.75))
+    if (it.amount !== before) tot = dayNutrients(day)
+  }
+  let gap = day.targetKcal - tot.kcal
+  for (const side of CARB_SIDES) {
+    if (gap < 60) break
+    const f = getFood(side.id)
+    if (!f || !foodAllowed(f, profile)) continue
+    const meal = day.meals.find((m) => side.slots.includes(m.slot) && !m.items.some((i) => i.refId === side.id))
+    if (!meal) continue
+    const grams = Math.min(side.maxG, Math.round((gap * 100) / f.per100.kcal / 10) * 10)
+    if (grams < 30) continue
+    meal.items.push({ kind: 'food', refId: side.id, amount: grams })
+    gap -= (f.per100.kcal * grams) / 100
+  }
 }
 
 /** Replace a single meal with a different recipe (or a chosen one). */
@@ -283,12 +338,13 @@ export function replaceMeal(day: DayPlan, slot: MealSlot, profile: Profile, seed
   if (recipeId) {
     const r = getRecipe(recipeId)
     if (r) {
-      const per = recipePerServing(r)
-      item = { kind: 'recipe', refId: r.id, amount: Math.max(0.5, Math.min(3, roundQ((before.kcal || day.targetKcal * SLOT_WEIGHT[slot]) / per.kcal))) }
+      const adapt = adaptFor(profile)
+      const per = recipePerServing(r, {}, adapt)
+      item = { kind: 'recipe', refId: r.id, adapt, amount: Math.max(0.5, Math.min(3, roundQ((before.kcal || day.targetKcal * SLOT_WEIGHT[slot]) / per.kcal))) }
     }
   } else {
     const pick = pickRecipe(slot, before.kcal || day.targetKcal * SLOT_WEIGHT[slot], before.protein || day.targetProtein * SLOT_WEIGHT[slot], ctx, exclude)
-    if (pick) item = { kind: 'recipe', refId: pick.r.id, amount: pick.servings }
+    if (pick) item = { kind: 'recipe', refId: pick.r.id, amount: pick.servings, adapt: adaptFor(profile) }
   }
   if (item) meal.items = [item]
   return next
@@ -354,7 +410,7 @@ export function groceryList(plan: MealPlan, dayIndexes?: number[]): GroceryLine[
         else {
           const r = getRecipe(it.refId)
           if (!r) continue
-          for (const ing of effectiveIngredients(r, it.subs)) {
+          for (const ing of effectiveIngredients(r, it.subs, it.adapt)) {
             const g = (ing.grams / r.servings) * it.amount
             totals.set(ing.foodId, (totals.get(ing.foodId) ?? 0) + g)
           }

@@ -1,7 +1,8 @@
-import type { Allergen, DietPref, Food, Intolerance, Nutrients, Profile, Recipe, UnitId } from '@/types'
+import type { Allergen, DietPref, FitnessGoal, Food, Intolerance, Nutrients, Profile, Recipe, UnitId } from '@/types'
 import { FOOD_MAP, SUBSTITUTIONS } from '@/data/foods'
 import { RECIPE_MAP, type RecipeWithWeight } from '@/data/recipes'
 import { addNutrients, emptyNutrients, scaleNutrients } from './nutrition'
+import { adaptedWeightRatio, adaptIngredients } from './adapt'
 
 export const ALL_UNITS: UnitId[] = ['g', 'kg', 'ml', 'tbsp', 'tsp', 'cup', 'bowl', 'piale', 'kafgir', 'ladle', 'slice', 'piece', 'serving', 'scoop']
 export const EXACT_UNITS: UnitId[] = ['g', 'kg']
@@ -42,31 +43,38 @@ export function foodNutrients(f: Food, grams: number): Nutrients {
 
 export type Subs = Record<string, string>
 
-/** Apply substitutions and return the effective ingredient list. */
-export function effectiveIngredients(r: Recipe, subs: Subs = {}) {
-  return r.ingredients.map((ing) => {
-    const to = subs[ing.foodId]
-    if (!to) return { ...ing, originalId: ing.foodId, substituted: false }
-    const rule = SUBSTITUTIONS.find((s) => s.from === ing.foodId && s.to === to)
+/**
+ * Effective ingredient list: goal adaptation first (proportions and lean swaps), then the user's own
+ * substitutions (keyed by the original ingredient id, applied to the adapted amount).
+ */
+export function effectiveIngredients(r: Recipe, subs: Subs = {}, adapt?: FitnessGoal | null) {
+  const adapted = adaptIngredients(r, adapt)
+  return r.ingredients.map((orig, i) => {
+    const ing = adapted[i]
+    const base = { ...ing, originalId: orig.foodId, adapted: ing.grams !== orig.grams || ing.foodId !== orig.foodId }
+    const to = subs[orig.foodId]
+    if (!to) return { ...base, substituted: false }
+    const rule = SUBSTITUTIONS.find((s) => s.from === orig.foodId && s.to === to)
     const ratio = rule?.ratio ?? 1
-    return { ...ing, foodId: to, grams: Math.round(ing.grams * ratio * 10) / 10, originalId: ing.foodId, substituted: true }
+    const grams = ing.foodId === orig.foodId ? ing.grams : orig.grams * (ing.grams / Math.max(ing.originalGrams, 1))
+    return { ...base, foodId: to, grams: Math.round(grams * ratio * 10) / 10, substituted: true }
   })
 }
 
-export function recipeTotal(r: Recipe, subs: Subs = {}): Nutrients {
-  return effectiveIngredients(r, subs).reduce((acc, ing) => {
+export function recipeTotal(r: Recipe, subs: Subs = {}, adapt?: FitnessGoal | null): Nutrients {
+  return effectiveIngredients(r, subs, adapt).reduce((acc, ing) => {
     const f = getFood(ing.foodId)
     return f ? addNutrients(acc, foodNutrients(f, ing.grams)) : acc
   }, emptyNutrients())
 }
 
-export function recipePerServing(r: Recipe, subs: Subs = {}): Nutrients {
-  return scaleNutrients(recipeTotal(r, subs), 1 / r.servings)
+export function recipePerServing(r: Recipe, subs: Subs = {}, adapt?: FitnessGoal | null): Nutrients {
+  return scaleNutrients(recipeTotal(r, subs, adapt), 1 / r.servings)
 }
 
-export function recipeServingWeight(r: RecipeWithWeight): number {
+export function recipeServingWeight(r: RecipeWithWeight, adapt?: FitnessGoal | null): number {
   const total = r.cookedWeightG ?? r.ingredients.reduce((s, i) => s + i.grams, 0)
-  return Math.round(total / r.servings)
+  return Math.round((total * adaptedWeightRatio(r, adapt)) / r.servings)
 }
 
 export function recipeUnits(): UnitId[] {
@@ -74,10 +82,10 @@ export function recipeUnits(): UnitId[] {
 }
 
 /** Convert a quantity in a unit to number of servings of a recipe. */
-export function recipeServingsFor(r: RecipeWithWeight, quantity: number, unit: UnitId): number {
+export function recipeServingsFor(r: RecipeWithWeight, quantity: number, unit: UnitId, adapt?: FitnessGoal | null): number {
   if (unit === 'serving') return quantity
   const g = unit === 'g' ? quantity : unit === 'kg' ? quantity * 1000 : quantity * (RECIPE_UNIT_G[unit] ?? 100)
-  return g / recipeServingWeight(r)
+  return g / recipeServingWeight(r, adapt)
 }
 
 // ───────────────────────── Dietary compatibility

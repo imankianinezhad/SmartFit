@@ -1,12 +1,13 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Search, Plus, Info } from 'lucide-react'
-import type { Food, Nutrients, Recipe, UnitId } from '@/types'
+import type { FitnessGoal, Food, Nutrients, Recipe, UnitId } from '@/types'
 import { useI18n } from '@/i18n/I18nProvider'
 import type { TKey } from '@/i18n/en'
 import { FOODS } from '@/data/foods'
 import { RECIPES, type RecipeWithWeight } from '@/data/recipes'
 import { EXACT_UNITS, foodNutrients, foodUnits, getFood, gramsFor, matches, recipePerServing, recipeServingsFor, recipeServingWeight, recipeUnits, RECIPE_UNIT_G, unitGrams } from '@/engine/foods'
 import { scaleNutrients } from '@/engine/nutrition'
+import { adaptFor } from '@/engine/adapt'
 import { useStore } from '@/store/AppStore'
 import { Badge, Button, Input, Modal, Select, Tabs } from './ui'
 import { cn } from '@/lib/utils'
@@ -83,6 +84,7 @@ export function useUnitLabel() {
 // ───────────────────────── Food / recipe picker
 
 export interface PickResult {
+  adapt?: FitnessGoal | null
   foodId?: string
   recipeId?: string
   quantity: number
@@ -100,6 +102,7 @@ export function FoodPicker({ open, onClose, onPick, title, submitLabel, allowRec
   const [sel, setSel] = useState<{ kind: 'food'; f: Food } | { kind: 'recipe'; r: RecipeWithWeight } | null>(null)
   const [qty, setQty] = useState(1)
   const [unit, setUnit] = useState<UnitId>('serving')
+  const adapt = adaptFor(data.profile)
 
   const foods = useMemo(() => [...data.customFoods, ...FOODS].filter((f) => matches(q, f.name.en, f.name.fa)).slice(0, 60), [q, data.customFoods])
   const recipes = useMemo(() => RECIPES.filter((r) => matches(q, r.name.en, r.name.fa)).slice(0, 60), [q])
@@ -130,9 +133,9 @@ export function FoodPicker({ open, onClose, onPick, title, submitLabel, allowRec
       const g = gramsFor(sel.f, qty, unit)
       return { grams: g, n: foodNutrients(sel.f, g) }
     }
-    const s = recipeServingsFor(sel.r, qty, unit)
-    return { grams: Math.round(recipeServingWeight(sel.r) * s), servings: s, n: scaleNutrients(recipePerServing(sel.r), s) }
-  }, [sel, qty, unit])
+    const s = recipeServingsFor(sel.r, qty, unit, adapt)
+    return { grams: Math.round(recipeServingWeight(sel.r, adapt) * s), servings: s, n: scaleNutrients(recipePerServing(sel.r, {}, adapt), s) }
+  }, [sel, qty, unit, adapt])
 
   const reset = () => {
     setSel(null)
@@ -140,7 +143,7 @@ export function FoodPicker({ open, onClose, onPick, title, submitLabel, allowRec
   }
   const submit = () => {
     if (!sel || !preview || qty <= 0) return
-    onPick(sel.kind === 'food' ? { foodId: sel.f.id, quantity: qty, unit, grams: Math.round(preview.grams * 10) / 10 } : { recipeId: sel.r.id, quantity: qty, unit, grams: preview.grams, servings: Math.round((preview.servings ?? 1) * 100) / 100 })
+    onPick(sel.kind === 'food' ? { foodId: sel.f.id, quantity: qty, unit, grams: Math.round(preview.grams * 10) / 10 } : { recipeId: sel.r.id, adapt, quantity: qty, unit, grams: preview.grams, servings: Math.round((preview.servings ?? 1) * 100) / 100 })
     reset()
   }
 
@@ -178,7 +181,7 @@ export function FoodPicker({ open, onClose, onPick, title, submitLabel, allowRec
               ))}
             {shown === 'recipes' &&
               recipes.map((r) => {
-                const per = recipePerServing(r)
+                const per = recipePerServing(r, {}, adapt)
                 return (
                   <li key={r.id}>
                     <button type="button" onClick={() => choose({ kind: 'recipe', r })} className="flex w-full items-center gap-3 px-1 py-2.5 text-start hover:bg-slate-50 dark:hover:bg-slate-800/50">
@@ -214,7 +217,7 @@ export function FoodPicker({ open, onClose, onPick, title, submitLabel, allowRec
               <Select value={unit} onChange={(e) => setUnit(e.target.value as UnitId)}>
                 {(sel.kind === 'food' ? foodUnits(sel.f) : recipeUnits()).map((u) => (
                   <option key={u} value={u}>
-                    {unitLabel(u, sel.kind === 'food' ? unitGrams(sel.f, u) : u === 'serving' ? recipeServingWeight(sel.r) : RECIPE_UNIT_G[u])}
+                    {unitLabel(u, sel.kind === 'food' ? unitGrams(sel.f, u) : u === 'serving' ? recipeServingWeight(sel.r, adapt) : RECIPE_UNIT_G[u])}
                   </option>
                 ))}
               </Select>

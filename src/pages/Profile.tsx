@@ -7,7 +7,7 @@ import { useI18n } from '@/i18n/I18nProvider'
 import type { TKey } from '@/i18n/en'
 import { useStore } from '@/store/AppStore'
 import { defaultProfile } from '@/backend/defaults'
-import { Button, Card, CardBody, CardHeader, Chip, Field, Input, Notice, PageHeader, Select } from '@/components/ui'
+import { Button, Card, CardBody, CardHeader, Chip, Field, Input, Notice, PageHeader, Select, Switch } from '@/components/ui'
 import { useToast } from '@/components/Toast'
 import { computeTargets } from '@/engine/nutrition'
 import { DEFAULT_SLOT_TIMES, SLOT_ORDER } from '@/engine/planner'
@@ -134,6 +134,10 @@ export default function ProfilePage({ onboarding }: { onboarding?: boolean }) {
               <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t(`goalHint.${g}` as TKey)}</div>
             </button>
           ))}
+        </div>
+        <div className="mt-4 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
+          <Switch checked={p.adaptRecipes !== false} onChange={(v) => set('adaptRecipes', v)} label={t('adapt.profileToggle')} />
+          <p className="mt-1 text-xs text-slate-500">{t('adapt.profileHint')}</p>
         </div>
       </Section>
 

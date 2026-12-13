@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { DayPlan, MealPlan, Nutrients, ProgressEntry, SupplementScheduleItem, SupplementLog, WorkoutLog } from '@/types'
+import type { DayPlan, FitnessGoal, MealPlan, Nutrients, ProgressEntry, SupplementScheduleItem, SupplementLog, WorkoutLog } from '@/types'
 import type { TFn } from '@/i18n/I18nProvider'
 import type { TKey } from '@/i18n/en'
 import { getFood, getRecipe, effectiveIngredients, recipePerServing, type Subs } from '@/engine/foods'
@@ -136,8 +136,8 @@ export function DayPlanReport({ c, day, title }: { c: RCtx; day: DayPlan; title:
         if (!r) return null
         return (
           <div key={i} data-pdf-block className="mb-3 rounded-lg border border-slate-200 p-3">
-            <div className="text-[12px] font-semibold">{c.t(`slot.${m.slot}` as TKey)}: {r.emoji} {c.tr(r.name)} × {c.num(it.amount, 2)}</div>
-            <div className="mt-1 text-[11px] text-slate-600">{effectiveIngredients(r, it.subs).map((ing) => `${c.tr(getFood(ing.foodId)?.name)} ${c.num((ing.grams / r.servings) * it.amount)}${c.t('unit.g_short')}`).join(' · ')}</div>
+            <div className="text-[12px] font-semibold">{c.t(`slot.${m.slot}` as TKey)}: {r.emoji} {c.tr(r.name)} × {c.num(it.amount, 2)}{it.adapt ? ` · ${c.t('adapt.badge', { goal: c.t(`goal.${it.adapt}` as TKey) })}` : ''}</div>
+            <div className="mt-1 text-[11px] text-slate-600">{effectiveIngredients(r, it.subs, it.adapt).map((ing) => `${c.tr(getFood(ing.foodId)?.name)} ${c.num((ing.grams / r.servings) * it.amount)}${c.t('unit.g_short')}`).join(' · ')}</div>
             <ol className="mt-1 list-decimal ps-5 text-[11px] text-slate-700">{r.steps.map((s, j) => <li key={j}>{c.tr(s)}</li>)}</ol>
           </div>
         )
@@ -193,11 +193,11 @@ export function PlanReport({ c, plan }: { c: RCtx; plan: MealPlan }) {
   )
 }
 
-export function RecipeReport({ c, recipe, servings, subs }: { c: RCtx; recipe: RecipeWithWeight; servings: number; subs: Subs }) {
-  const per = recipePerServing(recipe, subs)
+export function RecipeReport({ c, recipe, servings, subs, adapt }: { c: RCtx; recipe: RecipeWithWeight; servings: number; subs: Subs; adapt?: FitnessGoal | null }) {
+  const per = recipePerServing(recipe, subs, adapt)
   const factor = servings / recipe.servings
   return (
-    <ReportShell c={c} title={`${recipe.emoji} ${c.tr(recipe.name)}`} subtitle={c.tr(recipe.description)}>
+    <ReportShell c={c} title={`${recipe.emoji} ${c.tr(recipe.name)}`} subtitle={adapt ? `${c.tr(recipe.description)} · ${c.t('adapt.badge', { goal: c.t(`goal.${adapt}` as TKey) })}` : c.tr(recipe.description)}>
       <div data-pdf-block className="mb-3 flex gap-4 text-[11px] text-slate-600">
         <span>{c.t('recipes.prep')}: {c.num(recipe.prepMin)} {c.t('unit.min')}</span>
         <span>{c.t('recipes.cook')}: {c.num(recipe.cookMin)} {c.t('unit.min')}</span>
@@ -212,10 +212,10 @@ export function RecipeReport({ c, recipe, servings, subs }: { c: RCtx; recipe: R
         <div className="mb-1 text-[13px] font-semibold">{c.t('recipes.ingredients')}</div>
         <table className="w-full border-collapse">
           <tbody>
-            {effectiveIngredients(recipe, subs).map((ing) => (
+            {effectiveIngredients(recipe, subs, adapt).map((ing) => (
               <tr key={ing.originalId}>
                 <td className={td}>{c.tr(getFood(ing.foodId)?.name)}{ing.substituted ? ` (${c.t('recipes.substituted')})` : ''}</td>
-                <td className={td + ' text-end'}>{c.num(ing.grams * factor)} {c.t('unit.g_short')}</td>
+                <td className={td + ' text-end'}>{c.num(ing.grams * factor, ing.grams * factor < 10 ? 1 : 0)} {c.t('unit.g_short')}</td>
               </tr>
             ))}
           </tbody>

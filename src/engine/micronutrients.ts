@@ -7,7 +7,7 @@ import { foodAllowed, foodNutrients, getFood, getRecipe, recipePerServing } from
 export function entryNutrients(e: FoodLogEntry): Nutrients {
   if (e.recipeId) {
     const r = getRecipe(e.recipeId)
-    return r ? scaleNutrients(recipePerServing(r), e.servings ?? 1) : emptyNutrients()
+    return r ? scaleNutrients(recipePerServing(r, {}, e.adapt), e.servings ?? 1) : emptyNutrients()
   }
   const f = e.foodId ? getFood(e.foodId) : undefined
   return f ? foodNutrients(f, e.grams) : emptyNutrients()

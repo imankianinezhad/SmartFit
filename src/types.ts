@@ -64,6 +64,8 @@ export interface Profile {
   mealTimes: Partial<Record<MealSlot, string>>
   equipment: Equipment[]
   waterTargetMl: number | null // null = use calculated
+  /** Adapt recipe proportions to the fitness goal (default on). */
+  adaptRecipes?: boolean
   overrides: {
     calories?: number | null
     proteinG?: number | null
@@ -174,6 +176,8 @@ export interface FoodLogEntry {
   unit: UnitId
   grams: number // resolved grams (for recipes: grams of one serving × servings)
   servings?: number
+  /** Goal adaptation of the recipe that was eaten. */
+  adapt?: FitnessGoal | null
   createdAt: string
 }
 
@@ -190,6 +194,8 @@ export interface PlanItem {
   amount: number
   /** Ingredient substitutions applied to this recipe instance. */
   subs?: Record<string, string>
+  /** Goal adaptation applied to this recipe instance (see engine/adapt.ts). */
+  adapt?: FitnessGoal | null
 }
 
 export interface PlannedMeal {

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Search, Heart, Clock, Sparkles, X, Wand2, ChefHat } from 'lucide-react'
+import { Search, Heart, Clock, Sparkles, X, Wand2, ChefHat, Target } from 'lucide-react'
 import type { Cuisine, FitnessGoal, MealType } from '@/types'
 import { useI18n } from '@/i18n/I18nProvider'
 import type { TKey } from '@/i18n/en'
@@ -8,19 +8,22 @@ import { useProfile, useStore } from '@/store/AppStore'
 import { RECIPES, type RecipeWithWeight } from '@/data/recipes'
 import { FOODS } from '@/data/foods'
 import { getFood, matches, recipeAllowed, recipePerServing } from '@/engine/foods'
-import { recommendRecipes } from '@/engine/planner'
+import { goalFit, recommendRecipes } from '@/engine/planner'
+import { adaptFor } from '@/engine/adapt'
 import { Badge, Button, Card, CardBody, CardHeader, Chip, Field, Input, Notice, PageHeader, Select, Switch, Tabs } from '@/components/ui'
 import { MacroChips, RecipeImage } from '@/components/nutrition'
 import { GOALS } from './Profile'
 
 const CUISINES: (Cuisine | 'all')[] = ['all', 'iranian', 'mediterranean', 'italian', 'asian', 'american', 'mexican', 'middle_eastern']
 const MEALS: (MealType | 'any')[] = ['any', 'breakfast', 'lunch', 'dinner', 'snack']
+type SortKey = 'goal' | 'kcal' | 'protein' | 'carbs' | 'fat' | 'default'
+const SORTS: SortKey[] = ['goal', 'kcal', 'protein', 'carbs', 'fat', 'default']
 
-export function RecipeCard({ r, extra }: { r: RecipeWithWeight; extra?: React.ReactNode }) {
+export function RecipeCard({ r, extra, adapt }: { r: RecipeWithWeight; extra?: React.ReactNode; adapt?: FitnessGoal | null }) {
   const { t, tr, num, lang } = useI18n()
   const { data, update } = useStore()
   const fav = data.favorites.includes(r.id)
-  const per = recipePerServing(r)
+  const per = recipePerServing(r, {}, adapt)
   return (
     <Card className="group overflow-hidden transition hover:-translate-y-0.5 hover:shadow-lg">
       <Link to={`/recipes/${r.id}`} className="block" data-testid="recipe-card">
@@ -30,6 +33,7 @@ export function RecipeCard({ r, extra }: { r: RecipeWithWeight; extra?: React.Re
             <Badge className="bg-white/90 text-slate-700 dark:bg-slate-900/80 dark:text-slate-200">{t(`cuisine.${r.cuisine}` as TKey)}</Badge>
             {r.tags?.includes('high_protein') && <Badge tone="violet" className="bg-white/90 dark:bg-slate-900/80">{t('tag.high_protein')}</Badge>}
           </div>
+          {adapt && <Badge tone="green" className="absolute bottom-2 start-2 bg-white/90 dark:bg-slate-900/80">{t('adapt.badge', { goal: t(`goal.${adapt}` as TKey) })}</Badge>}
         </div>
         <div className="p-4">
           <div className="font-semibold leading-snug">{tr(r.name)}</div>
@@ -90,10 +94,11 @@ function Recommender() {
   const [maxMin, setMaxMin] = useState<number | ''>('')
   const [meal, setMeal] = useState<MealType | 'any'>('any')
   const [useProfileRules, setUseProfileRules] = useState(true)
+  const adapt = profile.adaptRecipes === false ? null : adaptFor({ goal, adaptRecipes: true })
   const results = useMemo(() => recommendRecipes({
-    have, avoid, goal, maxKcal: maxKcal || undefined, minProtein: minProtein || undefined, maxMinutes: maxMin || undefined, mealType: meal,
+    have, avoid, goal, adapt, maxKcal: maxKcal || undefined, minProtein: minProtein || undefined, maxMinutes: maxMin || undefined, mealType: meal,
     profile: useProfileRules ? profile : { diet: [], allergies: [], intolerances: [], equipment: [] },
-  }), [have, avoid, goal, maxKcal, minProtein, maxMin, meal, profile, useProfileRules])
+  }), [have, avoid, goal, adapt, maxKcal, minProtein, maxMin, meal, profile, useProfileRules])
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
       <Card className="h-fit lg:sticky lg:top-20">
@@ -123,7 +128,7 @@ function Recommender() {
         {results.length === 0 && <Notice tone="amber">{t('rec.none')}</Notice>}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {results.slice(0, 24).map((r) => (
-            <RecipeCard key={r.recipe.id} r={r.recipe} extra={have.length > 0 && (
+            <RecipeCard key={r.recipe.id} r={r.recipe} adapt={adapt} extra={have.length > 0 && (
               <div className="mt-3 space-y-1">
                 <div className="flex items-center justify-between text-xs"><span>{t('rec.match')}</span><b>{num(r.coverage * 100)}%</b></div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"><div className="h-full bg-brand-500" style={{ width: `${r.coverage * 100}%` }} /></div>
@@ -146,13 +151,22 @@ export default function RecipesPage() {
   const [cuisine, setCuisine] = useState<Cuisine | 'all'>('all')
   const [meal, setMeal] = useState<MealType | 'any'>('any')
   const [onlyFit, setOnlyFit] = useState(true)
-  const list = RECIPES.filter((r) =>
-    (cuisine === 'all' || r.cuisine === cuisine) &&
-    (meal === 'any' || r.mealTypes.includes(meal)) &&
-    (!onlyFit || recipeAllowed(r, profile)) &&
-    (tab !== 'favorites' || data.favorites.includes(r.id)) &&
-    matches(q, r.name.en, r.name.fa, r.description.en, r.description.fa),
-  )
+  const [sort, setSort] = useState<SortKey>('goal')
+  const adapt = adaptFor(profile)
+  const list = useMemo(() => {
+    const filtered = RECIPES.filter((r) =>
+      (cuisine === 'all' || r.cuisine === cuisine) &&
+      (meal === 'any' || r.mealTypes.includes(meal)) &&
+      (!onlyFit || recipeAllowed(r, profile)) &&
+      (tab !== 'favorites' || data.favorites.includes(r.id)) &&
+      matches(q, r.name.en, r.name.fa, r.description.en, r.description.fa),
+    )
+    if (sort === 'default') return filtered
+    const withPer = filtered.map((r) => ({ r, per: recipePerServing(r, {}, adapt) }))
+    const key = (x: (typeof withPer)[number]) =>
+      sort === 'goal' ? -goalFit(x.per, profile.goal) : sort === 'kcal' ? x.per.kcal : sort === 'protein' ? -x.per.protein : sort === 'carbs' ? x.per.carbs : x.per.fat
+    return withPer.sort((a, b) => key(a) - key(b)).map((x) => x.r)
+  }, [cuisine, meal, onlyFit, profile, tab, data.favorites, q, sort, adapt])
   return (
     <div className="space-y-4">
       <PageHeader title={t('recipes.title')} subtitle={t('recipes.subtitle', { n: num(RECIPES.length) })} />
@@ -167,10 +181,12 @@ export default function RecipesPage() {
               <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('recipes.search')} className="ps-9" aria-label={t('common.search')} />
             </div>
             <Select value={meal} onChange={(e) => setMeal(e.target.value as MealType | 'any')} className="md:w-44" aria-label={t('rec.mealType')}>{MEALS.map((m) => <option key={m} value={m}>{t(`mealType.${m}` as TKey)}</option>)}</Select>
+            <Select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className="md:w-52" aria-label={t('sort.label')}>{SORTS.map((k) => <option key={k} value={k}>{t(`sort.${k}` as TKey)}</option>)}</Select>
             <Switch checked={onlyFit} onChange={setOnlyFit} label={t('recipes.onlyFit')} />
           </div>
+          {adapt && <Notice tone="green" icon={<Target className="h-4 w-4" />}>{t('adapt.listNote', { goal: t(`goal.${adapt}` as TKey) })}</Notice>}
           <div className="flex flex-wrap gap-2">{CUISINES.map((c) => <Chip key={c} active={cuisine === c} onClick={() => setCuisine(c)}>{t(`cuisine.${c}` as TKey)}</Chip>)}</div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">{list.map((r) => <RecipeCard key={r.id} r={r} />)}</div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">{list.map((r) => <RecipeCard key={r.id} r={r} adapt={adapt} />)}</div>
           {!list.length && <p className="py-10 text-center text-slate-500">{tab === 'favorites' ? t('recipes.noFavorites') : t('common.noResults')}</p>}
         </>
       )}

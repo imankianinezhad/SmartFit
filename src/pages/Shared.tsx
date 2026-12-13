@@ -1,3 +1,4 @@
+import type { FitnessGoal } from '@/types'
 import { useEffect, useState } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
 import { Link2Off } from 'lucide-react'
@@ -44,7 +45,7 @@ export default function SharedPage() {
               <p className="mb-3 text-xs text-slate-500">{t('share.readOnly')} · {t(`share.kind_${payload.kind}` as TKey)} · {date(payload.createdAt)}</p>
               <div className="mx-auto w-fit shadow">
                 {payload.kind === 'plan' && <PlanReport c={c} plan={payload.data as MealPlan} />}
-                {payload.kind === 'recipe' && (() => { const d = payload.data as { recipeId: string; servings: number; subs: Subs }; const r = getRecipe(d.recipeId); return r ? <RecipeReport c={c} recipe={r} servings={d.servings} subs={d.subs ?? {}} /> : null })()}
+                {payload.kind === 'recipe' && (() => { const d = payload.data as { recipeId: string; servings: number; subs: Subs; adapt?: FitnessGoal | null }; const r = getRecipe(d.recipeId); return r ? <RecipeReport c={c} recipe={r} servings={d.servings} subs={d.subs ?? {}} adapt={d.adapt} /> : null })()}
                 {payload.kind === 'grocery' && (
                   <div className="bg-white p-8 text-slate-900" style={{ width: 794 }}>
                     <h1 className="mb-4 text-2xl font-bold">{payload.title}</h1>
