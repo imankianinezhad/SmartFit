@@ -11,11 +11,14 @@ import { ErrorBoundary } from '@/components/ErrorBoundary'
 import AuthPage from '@/pages/Auth'
 import ProfilePage from '@/pages/Profile'
 import Dashboard from '@/pages/Dashboard'
+import Recipes from '@/pages/Recipes'
+import SimpleCook from '@/pages/SimpleCook'
+import SimplePreferences from '@/pages/SimplePreferences'
+import { useUiMode } from '@/hooks/useUiMode'
 
 const FoodLog = lazy(() => import('@/pages/FoodLog'))
 const Calculator = lazy(() => import('@/pages/Calculator'))
 const Foods = lazy(() => import('@/pages/Foods'))
-const Recipes = lazy(() => import('@/pages/Recipes'))
 const RecipeDetail = lazy(() => import('@/pages/RecipeDetail'))
 const Planner = lazy(() => import('@/pages/Planner'))
 const PlanView = lazy(() => import('@/pages/Planner').then((m) => ({ default: m.PlanView })))
@@ -30,11 +33,17 @@ function Spinner() {
   return <div className="grid min-h-[50vh] place-items-center"><Loader2 className="h-6 w-6 animate-spin text-brand-600" /></div>
 }
 
+/** Home: the cooking screen in the simple version, the dashboard in the full version. */
+function Home() {
+  const [mode] = useUiMode()
+  return mode === 'simple' ? <SimpleCook /> : <Dashboard />
+}
+
 function Gate({ children }: { children: ReactNode }) {
   const { ready, user, data } = useStore()
   if (!ready) return <div className="grid min-h-screen place-items-center"><Loader2 className="h-8 w-8 animate-spin text-brand-600" /></div>
   if (!user) return <AuthPage />
-  if (!data.profile) return <Layout><ProfilePage onboarding /></Layout>
+  if (!data.profile) return <Layout>{(data.settings.uiMode ?? 'simple') === 'simple' ? <SimplePreferences onboarding /> : <ProfilePage onboarding />}</Layout>
   return <>{children}</>
 }
 
@@ -51,7 +60,11 @@ export default function App() {
                     <Routes>
                       <Route path="/shared" element={<Shared />} />
                       <Route element={<Gate><Layout /></Gate>}>
-                        <Route index element={<Dashboard />} />
+                        <Route index element={<Home />} />
+                        <Route path="dashboard" element={<Dashboard />} />
+                        <Route path="cook" element={<SimpleCook />} />
+                        <Route path="favorites" element={<Recipes favoritesOnly />} />
+                        <Route path="preferences" element={<SimplePreferences />} />
                         <Route path="log" element={<FoodLog />} />
                         <Route path="calculator" element={<Calculator />} />
                         <Route path="foods" element={<Foods />} />

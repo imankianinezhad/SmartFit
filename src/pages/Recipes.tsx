@@ -13,6 +13,7 @@ import { adaptFor } from '@/engine/adapt'
 import { Badge, Button, Card, CardBody, CardHeader, Chip, Field, Input, Notice, PageHeader, Select, Switch, Tabs } from '@/components/ui'
 import { MacroChips, RecipeImage } from '@/components/nutrition'
 import { GOALS } from './Profile'
+import { useUiMode } from '@/hooks/useUiMode'
 
 const CUISINES: (Cuisine | 'all')[] = ['all', 'iranian', 'mediterranean', 'italian', 'asian', 'american', 'mexican', 'middle_eastern']
 const MEALS: (MealType | 'any')[] = ['any', 'breakfast', 'lunch', 'dinner', 'snack']
@@ -142,11 +143,15 @@ function Recommender() {
   )
 }
 
-export default function RecipesPage() {
+export default function RecipesPage({ favoritesOnly }: { favoritesOnly?: boolean }) {
   const { t, num } = useI18n()
   const { data } = useStore()
   const profile = useProfile()
-  const [tab, setTab] = useState<'browse' | 'smart' | 'favorites'>('browse')
+  const [mode] = useUiMode()
+  const simple = mode === 'simple'
+  const [tabState, setTab] = useState<'browse' | 'smart' | 'favorites'>('browse')
+  const tab = favoritesOnly ? 'favorites' : simple && tabState === 'smart' ? 'browse' : tabState
+  const [quickHP, setQuickHP] = useState(false)
   const [q, setQ] = useState('')
   const [cuisine, setCuisine] = useState<Cuisine | 'all'>('all')
   const [meal, setMeal] = useState<MealType | 'any'>('any')
@@ -159,6 +164,7 @@ export default function RecipesPage() {
       (meal === 'any' || r.mealTypes.includes(meal)) &&
       (!onlyFit || recipeAllowed(r, profile)) &&
       (tab !== 'favorites' || data.favorites.includes(r.id)) &&
+      (!quickHP || (!!r.tags?.includes('high_protein') && r.prepMin + r.cookMin <= 20)) &&
       matches(q, r.name.en, r.name.fa, r.description.en, r.description.fa),
     )
     if (sort === 'default') return filtered
@@ -166,7 +172,25 @@ export default function RecipesPage() {
     const key = (x: (typeof withPer)[number]) =>
       sort === 'goal' ? -goalFit(x.per, profile.goal) : sort === 'kcal' ? x.per.kcal : sort === 'protein' ? -x.per.protein : sort === 'carbs' ? x.per.carbs : x.per.fat
     return withPer.sort((a, b) => key(a) - key(b)).map((x) => x.r)
-  }, [cuisine, meal, onlyFit, profile, tab, data.favorites, q, sort, adapt])
+  }, [cuisine, meal, onlyFit, profile, tab, data.favorites, q, sort, adapt, quickHP])
+  if (simple || favoritesOnly) {
+    return (
+      <div className="space-y-4">
+        <PageHeader title={favoritesOnly ? t('nav.favorites') : t('recipes.title')} subtitle={favoritesOnly ? undefined : t('recipes.subtitle', { n: num(RECIPES.length) })} />
+        <div className="relative">
+          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('recipes.search')} className="h-12 ps-9 text-base" aria-label={t('common.search')} />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Chip active={quickHP} onClick={() => setQuickHP(!quickHP)}><span className="inline-flex items-center gap-1"><Sparkles className="h-3.5 w-3.5" />{t('recipes.quickHP')}</span></Chip>
+          {MEALS.map((m) => <Chip key={m} active={meal === m} onClick={() => setMeal(m)}>{m === 'any' ? t('recipes.all') : t(`mealType.${m}` as TKey)}</Chip>)}
+        </div>
+        {adapt && !favoritesOnly && <Notice tone="green" icon={<Target className="h-4 w-4" />}>{t('cook.goalNote', { goal: t(`goal.${adapt}` as TKey) })}</Notice>}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">{list.map((r) => <RecipeCard key={r.id} r={r} adapt={adapt} />)}</div>
+        {!list.length && <p className="py-10 text-center text-slate-500">{tab === 'favorites' && !q && !quickHP && meal === 'any' ? t('recipes.noFavorites') : t('common.noResults')}</p>}
+      </div>
+    )
+  }
   return (
     <div className="space-y-4">
       <PageHeader title={t('recipes.title')} subtitle={t('recipes.subtitle', { n: num(RECIPES.length) })} />

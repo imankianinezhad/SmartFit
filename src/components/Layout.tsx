@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { LayoutDashboard, NotebookPen, CalendarDays, ChefHat, Apple, Calculator, Pill, FlaskConical, Dumbbell, LineChart, User, Settings, Menu, X, Sun, Moon, Languages, LogOut, Leaf, CloudOff, Cloud } from 'lucide-react'
+import { LayoutDashboard, NotebookPen, CalendarDays, ChefHat, Apple, Calculator, Pill, FlaskConical, Dumbbell, LineChart, User, Settings, Menu, Heart, CookingPot, LayoutGrid, Sparkle, X, Sun, Moon, Languages, LogOut, Leaf, CloudOff, Cloud } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
 import type { TKey } from '@/i18n/en'
 import { useStore } from '@/store/AppStore'
@@ -8,11 +8,14 @@ import { useTheme } from './Theme'
 import { Button } from './ui'
 import { cn } from '@/lib/utils'
 import { useReminders } from '@/hooks/useReminders'
+import { useUiMode } from '@/hooks/useUiMode'
+import { useToast } from './Toast'
 
-interface NavItem { to: string; label: TKey; icon: typeof LayoutDashboard }
+interface NavItem { to: string; label: TKey; short?: TKey; icon: typeof LayoutDashboard }
 const GROUPS: { label: TKey; items: NavItem[] }[] = [
   { label: 'navgroup.daily', items: [
     { to: '/', label: 'nav.dashboard', icon: LayoutDashboard },
+    { to: '/cook', label: 'nav.cook', icon: CookingPot },
     { to: '/log', label: 'nav.log', icon: NotebookPen },
     { to: '/planner', label: 'nav.planner', icon: CalendarDays },
     { to: '/recipes', label: 'nav.recipes', icon: ChefHat },
@@ -32,16 +35,36 @@ const GROUPS: { label: TKey; items: NavItem[] }[] = [
     { to: '/settings', label: 'nav.settings', icon: Settings },
   ] },
 ]
-const MOBILE: NavItem[] = [GROUPS[0].items[0], GROUPS[0].items[1], GROUPS[0].items[2], GROUPS[0].items[3]]
+const MOBILE: NavItem[] = [GROUPS[0].items[0], GROUPS[0].items[2], GROUPS[0].items[3], GROUPS[0].items[4]]
+/** The simple version has only four places to go. */
+const SIMPLE: NavItem[] = [
+  { to: '/', label: 'nav.cook', short: 'nav.cookShort', icon: CookingPot },
+  { to: '/recipes', label: 'nav.recipes', icon: ChefHat },
+  { to: '/favorites', label: 'nav.favorites', icon: Heart },
+  { to: '/settings', label: 'nav.settings', icon: Settings },
+]
 
-export function Logo({ className }: { className?: string }) {
+export function ModeToggle() {
+  const { t } = useI18n()
+  const [mode, setMode] = useUiMode()
+  const toast = useToast()
+  const simple = mode === 'simple'
+  return (
+    <Button variant="outline" size="sm" data-testid="mode-toggle" title={t('mode.sub')} onClick={() => { setMode(simple ? 'full' : 'simple'); toast(t(simple ? 'mode.switchedFull' : 'mode.switchedSimple')) }}>
+      {simple ? <LayoutGrid className="h-4 w-4" /> : <Sparkle className="h-4 w-4" />}
+      <span className="hidden sm:inline">{t(simple ? 'mode.toFull' : 'mode.toSimple')}</span>
+    </Button>
+  )
+}
+
+export function Logo({ className, compact }: { className?: string; compact?: boolean }) {
   const { t } = useI18n()
   return (
     <div className={cn('flex items-center gap-2.5', className)}>
       <div className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-teal-600 text-white shadow-md shadow-brand-600/30">
         <Leaf className="h-5 w-5" />
       </div>
-      <div className="leading-tight">
+      <div className={cn('leading-tight', compact && 'hidden sm:block')}>
         <div className="font-bold tracking-tight">{t('app.name')}</div>
         <div className="text-[11px] text-slate-500 dark:text-slate-400">{t('app.short')}</div>
       </div>
@@ -67,11 +90,13 @@ export function LangThemeToggles({ className }: { className?: string }) {
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useI18n()
+  const [mode] = useUiMode()
+  const groups = mode === 'simple' ? [{ label: null, items: SIMPLE }] : GROUPS
   return (
     <nav className="space-y-5">
-      {GROUPS.map((g) => (
-        <div key={g.label}>
-          <div className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{t(g.label)}</div>
+      {groups.map((g) => (
+        <div key={g.label ?? 'simple'}>
+          {g.label && <div className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{t(g.label)}</div>}
           <ul className="space-y-0.5">
             {g.items.map((it) => (
               <li key={it.to}>
@@ -79,7 +104,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
                   to={it.to}
                   end={it.to === '/'}
                   onClick={onNavigate}
-                  className={({ isActive }) => cn('flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition', isActive ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white')}
+                  className={({ isActive }) => cn('flex items-center gap-3 rounded-xl px-3 text-sm font-medium transition', mode === 'simple' ? 'py-3 text-base' : 'py-2', isActive ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white')}
                 >
                   <it.icon className="h-[18px] w-[18px]" />
                   {t(it.label)}
@@ -97,6 +122,9 @@ export function Layout({ children }: { children?: ReactNode }) {
   const { t } = useI18n()
   const { user, signOut, backend, saving, saveError } = useStore()
   const [open, setOpen] = useState(false)
+  const [mode] = useUiMode()
+  const simple = mode === 'simple'
+  const bottom = simple ? SIMPLE : MOBILE
   const loc = useLocation()
   useReminders()
   useEffect(() => { window.scrollTo(0, 0) }, [loc.pathname])
@@ -128,14 +156,15 @@ export function Layout({ children }: { children?: ReactNode }) {
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-slate-200 bg-white/80 px-3 backdrop-blur sm:px-6 dark:border-slate-800 dark:bg-slate-950/80">
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setOpen(true)} aria-label={t('common.menu')} data-testid="menu-button"><Menu className="h-5 w-5" /></Button>
-            <Logo className="lg:hidden" />
+            <Button variant="ghost" size="icon" className={cn('lg:hidden', simple && 'hidden')} onClick={() => setOpen(true)} aria-label={t('common.menu')} data-testid="menu-button"><Menu className="h-5 w-5" /></Button>
+            <Logo className="lg:hidden" compact />
           </div>
           <div className="flex items-center gap-2">
             <span className="hidden items-center gap-1 text-xs text-slate-500 sm:inline-flex" title={backend?.mode === 'supabase' ? t('settings.backendSupabase') : t('settings.backendLocal')}>
               {backend?.mode === 'supabase' ? <Cloud className="h-3.5 w-3.5" /> : <CloudOff className="h-3.5 w-3.5" />}
               {saveError ? <span className="text-rose-600">{t('common.saveError')}</span> : saving ? t('common.saving') : t('common.saved')}
             </span>
+            {user && <ModeToggle />}
             <LangThemeToggles />
           </div>
         </header>
@@ -146,17 +175,19 @@ export function Layout({ children }: { children?: ReactNode }) {
       </div>
 
       {/* Mobile bottom nav */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden dark:border-slate-800 dark:bg-slate-950/95">
-        {MOBILE.map((it) => (
+      <nav style={{ gridTemplateColumns: `repeat(${bottom.length + (simple ? 0 : 1)}, minmax(0, 1fr))` }} className="fixed inset-x-0 bottom-0 z-30 grid border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden dark:border-slate-800 dark:bg-slate-950/95">
+        {bottom.map((it) => (
           <NavLink key={it.to} to={it.to} end={it.to === '/'} className={({ isActive }) => cn('flex flex-col items-center gap-0.5 py-2 text-[11px]', isActive ? 'text-brand-600 dark:text-brand-400' : 'text-slate-500')}>
             <it.icon className="h-5 w-5" />
-            {t(it.label)}
+            {t(it.short ?? it.label)}
           </NavLink>
         ))}
-        <button type="button" onClick={() => setOpen(true)} className="flex flex-col items-center gap-0.5 py-2 text-[11px] text-slate-500">
-          <Menu className="h-5 w-5" />
-          {t('nav.more')}
-        </button>
+        {!simple && (
+          <button type="button" onClick={() => setOpen(true)} className="flex flex-col items-center gap-0.5 py-2 text-[11px] text-slate-500">
+            <Menu className="h-5 w-5" />
+            {t('nav.more')}
+          </button>
+        )}
       </nav>
     </div>
   )

@@ -10,17 +10,76 @@ async function signUp(page: Page) {
   await expect(page.getByText('Password must be at least 8 characters.')).toBeVisible()
   await page.locator('#password').fill('a-strong-password')
   await page.locator('form').getByRole('button', { name: 'Create account' }).click()
-  await expect(page.getByText('Welcome! Let’s set up your profile')).toBeVisible()
+  await expect(page.getByText('Welcome! A few quick questions')).toBeVisible()
 }
 
-test('sign up, onboarding validation, calculator', async ({ page }) => {
+/** Finish the short sign-up and switch to the full version. */
+async function quickSetupThenFull(page: Page) {
+  await page.getByTestId('save-prefs').click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What can I cook?')
+  await page.getByTestId('mode-toggle').click()
+  await expect(page.getByTestId('mode-toggle')).toContainText('Simple version')
+}
+
+async function demoFull(page: Page) {
+  await page.goto('/')
+  await page.getByTestId('demo-button').click()
+  await page.getByTestId('mode-toggle').click()
+  await expect(page.getByTestId('mode-toggle')).toContainText('Simple version')
+}
+
+test('simple version: short sign-up, What can I cook?, recipe page', async ({ page }) => {
   await signUp(page)
+  await page.getByTestId('goal-weight_loss').click()
+  await page.getByRole('button', { name: 'Vegetarian' }).click()
+  await page.getByTestId('save-prefs').click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What can I cook?')
+  // Idle state shows quick high-protein ideas
+  await expect(page.getByText('Quick high-protein ideas')).toBeVisible()
+  expect(await page.getByTestId('recipe-card').count()).toBeGreaterThan(3)
+  // Only four navigation items and no "More" button on mobile-sized nav
+  await page.getByTestId('ing-eggs').click()
+  await page.getByTestId('ing-spinach').click()
+  await page.getByTestId('ing-onion').click()
+  await expect(page.getByText(/recipes you can cook/)).toBeVisible()
+  await expect(page.getByTestId('cook-results').getByText('Nargesi (spinach & eggs)')).toBeVisible()
+  await expect(page.getByText(/You have everything|You have \d+ of \d+ ingredients/).first()).toBeVisible()
+  // Selection is remembered
+  await page.reload()
+  await expect(page.getByTestId('ing-eggs')).toHaveAttribute('aria-pressed', 'true')
+  // Search adds any other ingredient
+  await page.getByTestId('cook-search').fill('feta')
+  await page.getByRole('button', { name: /\+ Feta/ }).click()
+  await expect(page.getByText('4 selected')).toBeVisible()
+  // Recipe page is simplified: no export bar, no substitution selects, one-line goal version
+  await page.getByTestId('cook-results').getByText('Nargesi (spinach & eggs)').click()
+  await expect(page.getByTestId('goal-version')).toContainText('Made lighter for Weight loss')
+  await expect(page.getByRole('combobox', { name: 'Replace ingredient' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Copy link' })).toHaveCount(0)
+  // Meat recipes are hidden for a vegetarian
+  await page.goto('/#/recipes')
+  await expect(page.getByText('Pan joojeh (saffron chicken)')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Quick & high protein' }).click()
+  expect(await page.getByTestId('recipe-card').count()).toBeGreaterThan(3)
+  // Persian
+  await page.getByTestId('lang-toggle').click()
+  await page.goto('/#/')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('چی می‌تونم بپزم؟')
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+})
+
+test('sign up, profile validation (full version), calculator', async ({ page }) => {
+  await signUp(page)
+  await quickSetupThenFull(page)
+  await page.goto('/#/profile')
   const age = page.locator('#age')
   await age.fill('5')
   await page.getByTestId('save-profile').click()
   await expect(page.getByText('Age must be between 14 and 100.')).toBeVisible()
   await age.fill('34')
   await page.getByTestId('save-profile').click()
+  await expect(page.getByText('Profile saved')).toBeVisible()
+  await page.goto('/#/')
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Test User')
   await page.goto('/#/calculator')
   await expect(page.getByText('Mifflin-St Jeor', { exact: false }).first()).toBeVisible()
@@ -28,7 +87,7 @@ test('sign up, onboarding validation, calculator', async ({ page }) => {
 
 test('food logging recalculates instantly', async ({ page }) => {
   await signUp(page)
-  await page.getByTestId('save-profile').click()
+  await quickSetupThenFull(page)
   await page.goto('/#/log')
   await page.getByTestId('add-breakfast').click()
   await page.getByLabel('Search').fill('ghormeh')
@@ -46,7 +105,7 @@ test('food logging recalculates instantly', async ({ page }) => {
 
 test('meal plans: daily, 7-day, replace, grocery check-off, PDF', async ({ page }) => {
   await signUp(page)
-  await page.getByTestId('save-profile').click()
+  await quickSetupThenFull(page)
   await page.goto('/#/planner')
   await page.getByTestId('generate-day').click()
   await expect(page.getByTestId('plan-meal').first()).toBeVisible()
@@ -68,8 +127,7 @@ test('meal plans: daily, 7-day, replace, grocery check-off, PDF', async ({ page 
 })
 
 test('recipe servings and substitution, language switch to Persian', async ({ page }) => {
-  await page.goto('/')
-  await page.getByTestId('demo-button').click()
+  await demoFull(page)
   await page.goto('/#/recipes/zereshk_polo')
   await expect(page.getByTestId('servings')).toBeVisible()
   const s0 = await page.getByTestId('servings').innerText()
@@ -85,8 +143,7 @@ test('recipe servings and substitution, language switch to Persian', async ({ pa
 })
 
 test('share links are opt-in and open read-only', async ({ page, context }) => {
-  await page.goto('/')
-  await page.getByTestId('demo-button').click()
+  await demoFull(page)
   await page.goto('/#/recipes/ghormeh_sabzi')
   await page.getByRole('button', { name: 'Copy link' }).click()
   await expect(page.getByText(/Share links are off/)).toBeVisible()
@@ -106,8 +163,7 @@ test('share links are opt-in and open read-only', async ({ page, context }) => {
 })
 
 test('supplements, workouts, progress forms', async ({ page }) => {
-  await page.goto('/')
-  await page.getByTestId('demo-button').click()
+  await demoFull(page)
   await page.goto('/#/supplements')
   await page.getByRole('tab', { name: 'Library' }).click()
   await page.getByRole('button', { name: 'Add to schedule' }).first().click()

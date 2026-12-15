@@ -13,7 +13,7 @@ export function emptyData(): UserData {
     workouts: [],
     progress: [],
     customFoods: [],
-    settings: { allowShareLinks: false, notifications: false },
+    settings: { allowShareLinks: false, notifications: false, uiMode: 'simple' },
   }
 }
 

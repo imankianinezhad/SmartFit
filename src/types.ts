@@ -278,7 +278,11 @@ export interface ProgressEntry {
 export interface Settings {
   allowShareLinks: boolean
   notifications: boolean
+  /** 'simple' shows only cooking & recipes; 'full' shows every tool. */
+  uiMode?: UiMode
 }
+
+export type UiMode = 'simple' | 'full'
 
 export interface UserData {
   profile: Profile | null

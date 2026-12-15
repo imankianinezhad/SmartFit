@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import { Languages, Palette, Bell, Link2, Database, Download, Upload, Trash2, Cloud, CloudOff, Sparkles, ShieldCheck, Info } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { LayoutGrid, UserRound, Languages, Palette, Bell, Link2, Database, Download, Upload, Trash2, Cloud, CloudOff, Sparkles, ShieldCheck, Info } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { useStore } from '@/store/AppStore'
 import { useTheme } from '@/components/Theme'
@@ -8,6 +9,7 @@ import { useToast } from '@/components/Toast'
 import { migrate } from '@/backend/defaults'
 import { buildDemoData } from '@/store/demo'
 import type { UserData } from '@/types'
+import { useUiMode } from '@/hooks/useUiMode'
 
 export default function SettingsPage() {
   const { t, lang, setLang } = useI18n()
@@ -16,6 +18,7 @@ export default function SettingsPage() {
   const toast = useToast()
   const file = useRef<HTMLInputElement>(null)
   const [confirm, setConfirm] = useState<'delete' | 'demo' | null>(null)
+  const [mode, setMode] = useUiMode()
 
   const exportJson = () => {
     const blob = new Blob([JSON.stringify({ app: 'smartfit', version: 1, exportedAt: new Date().toISOString(), data }, null, 2)], { type: 'application/json' })
@@ -52,6 +55,13 @@ export default function SettingsPage() {
     <div className="space-y-4">
       <PageHeader title={t('settings.title')} />
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <Card className="md:col-span-2" data-testid="mode-card">
+          <CardHeader icon={<LayoutGrid className="h-5 w-5" />} title={t('mode.title')} subtitle={t('mode.sub')} />
+          <CardBody className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <Tabs value={mode} onChange={setMode} items={[{ value: 'simple', label: t('mode.simple') }, { value: 'full', label: t('mode.full') }]} />
+            <Link to={mode === 'simple' ? '/preferences' : '/profile'}><Button variant="outline"><UserRound className="h-4 w-4" />{t('settings.editPrefs')}</Button></Link>
+          </CardBody>
+        </Card>
         <Card>
           <CardHeader icon={<Languages className="h-5 w-5" />} title={t('settings.language')} subtitle={t('settings.languageSub')} />
           <CardBody><Tabs value={lang} onChange={setLang} items={[{ value: 'en', label: 'English' }, { value: 'fa', label: <span className="font-fa">فارسی</span> }]} /></CardBody>

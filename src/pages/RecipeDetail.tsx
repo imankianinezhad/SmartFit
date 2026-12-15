@@ -17,6 +17,7 @@ import { ExportBar } from '@/components/Export'
 import { RecipeReport } from '@/components/Reports'
 import { useReportCtx } from '@/components/useReportCtx'
 import { today, uid } from '@/lib/utils'
+import { useUiMode } from '@/hooks/useUiMode'
 
 export default function RecipeDetailPage() {
   const { id = '' } = useParams()
@@ -31,6 +32,8 @@ export default function RecipeDetailPage() {
   const [slot, setSlot] = useState<MealSlot>('lunch')
   const [planId, setPlanId] = useState(data.activePlanId ?? data.plans[0]?.id ?? '')
   const [dayIdx, setDayIdx] = useState(0)
+  const [mode] = useUiMode()
+  const simple = mode === 'simple'
   const goalAdapt = adaptFor(data.profile)
   const [version, setVersion] = useState<'adapted' | 'original'>('adapted')
   const adapt = goalAdapt && version === 'adapted' ? goalAdapt : null
@@ -100,15 +103,26 @@ export default function RecipeDetailPage() {
             </div>
             <div className="flex flex-wrap gap-2 pt-1">
               <Button variant={fav ? 'subtle' : 'outline'} onClick={() => update(['favorites'], (d) => ({ ...d, favorites: fav ? d.favorites.filter((x) => x !== r.id) : [...d.favorites, r.id] }))}><Heart className={`h-4 w-4 ${fav ? 'fill-rose-500 text-rose-500' : ''}`} />{fav ? t('recipes.saved') : t('recipes.save')}</Button>
+              {!simple && <>
               <Button variant="outline" onClick={() => setModal('log')}><NotebookPen className="h-4 w-4" />{t('recipes.addToLog')}</Button>
               <Button variant="outline" onClick={() => setModal('plan')} disabled={!data.plans.length} title={!data.plans.length ? t('recipes.noPlans') : undefined}><CalendarPlus className="h-4 w-4" />{t('recipes.addToPlan')}</Button>
+              </>}
             </div>
-            <ExportBar filename={`smartfit-recipe-${r.id}`} build={() => <RecipeReport c={rc} recipe={r} servings={servings} subs={subs} adapt={adapt} />} share={{ kind: 'recipe', title: tr(r.name), data: { recipeId: r.id, servings, subs, adapt } }} />
+            {!simple && <ExportBar filename={`smartfit-recipe-${r.id}`} build={() => <RecipeReport c={rc} recipe={r} servings={servings} subs={subs} adapt={adapt} />} share={{ kind: 'recipe', title: tr(r.name), data: { recipeId: r.id, servings, subs, adapt } }} />}
           </div>
         </div>
       </Card>
 
-      {goalAdapt && adapted && (
+      {simple && goalAdapt && adapted && (
+        <Notice tone="green" icon={<Target className="h-4 w-4" />} className="[&>div:last-child]:flex-1">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between" data-testid="goal-version">
+            <span>{t(adapted.kcal <= orig.kcal ? 'simple.adaptLine' : 'simple.adaptLineUp', { goal: t(`goal.${goalAdapt}` as TKey), kcal: num(adapted.kcal), orig: num(orig.kcal) })}</span>
+            <Tabs value={version} onChange={setVersion} items={[{ value: 'adapted', label: t('adapt.adapted') }, { value: 'original', label: t('adapt.original') }]} />
+          </div>
+        </Notice>
+      )}
+
+      {!simple && goalAdapt && adapted && (
         <Card data-testid="goal-version">
           <CardHeader icon={<Target className="h-5 w-5" />} title={t('adapt.title', { goal: t(`goal.${goalAdapt}` as TKey) })} subtitle={t(`adapt.why_${goalAdapt}` as TKey)} action={
             <Tabs value={version} onChange={setVersion} items={[{ value: 'adapted', label: t('adapt.adapted') }, { value: 'original', label: t('adapt.original') }]} />
@@ -167,7 +181,7 @@ export default function RecipeDetailPage() {
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="whitespace-nowrap text-sm tabular-nums">{num(ing.grams * factor, ing.grams * factor < 10 ? 1 : 0)} {t('unit.g_short')}</span>
-                      {options.length > 0 && (
+                      {!simple && options.length > 0 && (
                         <Select className="h-8 w-48 text-xs" value={subs[ing.originalId] ?? ''} aria-label={t('recipes.replace')} onChange={(e) => setSubs((s) => { const n = { ...s }; if (e.target.value) n[ing.originalId] = e.target.value; else delete n[ing.originalId]; return n })}>
                           <option value="">{t('recipes.original')}</option>
                           {options.map((o) => <option key={o.to} value={o.to}>⇄ {tr(getFood(o.to)?.name)}</option>)}
@@ -190,7 +204,8 @@ export default function RecipeDetailPage() {
         <Card>
           <CardHeader icon={<Flame className="h-5 w-5" />} title={t('recipes.perServing')} />
           <CardBody>
-            <NutritionTable n={per} />
+            {simple ? <div className="text-3xl font-bold tabular-nums">{num(per.kcal)} <span className="text-base font-normal text-slate-500">{t('unit.kcal')}</span></div> : <NutritionTable n={per} />}
+            {simple && <MacroChips n={per} className="mt-2" />}
             <div className="mt-3 rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/60">
               <div className="mb-1 text-xs text-slate-500">{t('recipes.totalFor', { n: num(servings) })}</div>
               <MacroChips n={total} />
@@ -212,6 +227,8 @@ export default function RecipeDetailPage() {
           </ol>
         </CardBody>
       </Card>
+
+      {simple && <p className="text-center text-xs text-slate-500">{t('simple.moreInFull')}</p>}
 
       <Modal open={modal === 'log'} onClose={() => setModal(null)} title={t('recipes.addToLog')} footer={<Button onClick={addToLog}>{t('common.add')}</Button>}>
         <Field label={t('plan.meal')} htmlFor="slot-log"><Select id="slot-log" value={slot} onChange={(e) => setSlot(e.target.value as MealSlot)}>{SLOT_ORDER.map((s) => <option key={s} value={s}>{t(`slot.${s}` as TKey)}</option>)}</Select></Field>
