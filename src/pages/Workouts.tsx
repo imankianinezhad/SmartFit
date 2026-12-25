@@ -12,6 +12,7 @@ import { addDays, avg, nowTime, today, uid } from '@/lib/utils'
 import { useToast } from '@/components/Toast'
 import { MACRO_COLORS } from '@/components/nutrition'
 import { useTheme } from '@/components/Theme'
+import { isGym } from '@/backend/gym'
 
 const TYPES: WorkoutType[] = ['strength', 'cardio', 'hiit', 'mixed', 'sports', 'yoga']
 const MUSCLES = ['chest', 'back', 'shoulders', 'arms', 'legs', 'glutes', 'core', 'full_body']
@@ -156,8 +157,10 @@ export default function WorkoutsPage() {
                     <div className="text-xs text-slate-500">{fmtDate(w.date, { weekday: 'short', month: 'short', day: 'numeric' })} · <span className="ltr-nums">{w.time}</span> · ≈{num(workoutKcal(w.type, w.intensity, w.durationMin, profile.weightKg))} {t('unit.kcal')} {w.muscles.length > 0 && `· ${w.muscles.map((m) => t(`muscle.${m}` as TKey)).join('، ')}`}</div>
                     {w.performance && <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">{w.performance}</div>}
                   </div>
+                  {isGym(w.id) ? <Badge tone="slate">{t('nav.gym')}</Badge> : <>
                   <Button variant="ghost" size="icon" onClick={() => setForm({ initial: w })} aria-label={t('common.edit')}><Pencil className="h-4 w-4" /></Button>
                   <Button variant="ghost" size="icon" onClick={() => update(['workouts'], (d) => ({ ...d, workouts: d.workouts.filter((x) => x.id !== w.id) }))} aria-label={t('common.delete')}><Trash2 className="h-4 w-4 text-rose-500" /></Button>
+                  </>}
                 </li>
               ))}
             </ul>

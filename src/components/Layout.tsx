@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { useReminders } from '@/hooks/useReminders'
 import { useUiMode } from '@/hooks/useUiMode'
 import { useToast } from './Toast'
+import { SUITE, WORKOUT_URL } from '@/lib/suite'
 
 interface NavItem { to: string; label: TKey; short?: TKey; icon: typeof LayoutDashboard }
 const GROUPS: { label: TKey; items: NavItem[] }[] = [
@@ -126,6 +127,8 @@ export function Layout({ children }: { children?: ReactNode }) {
   const simple = mode === 'simple'
   const bottom = simple ? SIMPLE : MOBILE
   const loc = useLocation()
+  // Let a just-made edit finish saving before leaving the page.
+  const toWorkout = () => window.setTimeout(() => location.assign(WORKOUT_URL), 700)
   useReminders()
   useEffect(() => { window.scrollTo(0, 0) }, [loc.pathname])
   return (
@@ -164,6 +167,7 @@ export function Layout({ children }: { children?: ReactNode }) {
               {backend?.mode === 'supabase' ? <Cloud className="h-3.5 w-3.5" /> : <CloudOff className="h-3.5 w-3.5" />}
               {saveError ? <span className="text-rose-600">{t('common.saveError')}</span> : saving ? t('common.saving') : t('common.saved')}
             </span>
+            {SUITE && <Button variant="outline" size="sm" data-testid="to-workout" aria-label={t('nav.gym')} onClick={toWorkout}><Dumbbell className="h-4 w-4" /><span className="max-[430px]:hidden">{t('suite.gymShort')}</span></Button>}
             {user && <ModeToggle />}
             <LangThemeToggles />
           </div>

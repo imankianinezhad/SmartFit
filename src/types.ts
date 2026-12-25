@@ -299,6 +299,9 @@ export interface UserData {
   settings: Settings
 }
 
+/** Rows touched since the last save, per collection, so other devices' rows are never overwritten or removed. */
+export type RowChanges = Partial<Record<keyof UserData, { upsert: Set<string>; remove: Set<string> }>>
+
 export interface AuthUser {
   id: string
   email: string

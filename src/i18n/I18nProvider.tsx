@@ -2,15 +2,22 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { Bi, Lang } from '@/types'
 import { en, type TKey } from './en'
 import { fa } from './fa'
+import { SUITE } from '@/lib/suite'
 
 const DICTS: Record<Lang, Record<TKey, string>> = { en, fa }
 const PREFS = 'smartfit:prefs'
 
 export function readPrefs(): { lang?: Lang; theme?: 'light' | 'dark' | 'system' } {
-  try { return JSON.parse(localStorage.getItem(PREFS) || '{}') } catch { return {} }
+  try {
+    const p = JSON.parse(localStorage.getItem(PREFS) || '{}')
+    const shared = localStorage.getItem('wl')
+    if (SUITE && (shared === 'en' || shared === 'fa')) p.lang = shared
+    return p
+  } catch { return {} }
 }
 export function writePrefs(p: Partial<ReturnType<typeof readPrefs>>) {
   localStorage.setItem(PREFS, JSON.stringify({ ...readPrefs(), ...p }))
+  if (SUITE && p.lang) localStorage.setItem('wl', p.lang)
 }
 
 export type TFn = (key: TKey, vars?: Record<string, string | number>) => string
@@ -54,7 +61,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     num: (n, digits = 0) => formatNumber(lang, n, digits),
     date: (iso, opts) => {
       const d = new Date(iso.length <= 10 ? iso + 'T12:00:00' : iso)
-      return new Intl.DateTimeFormat(lang === 'fa' ? 'fa-IR' : 'en-CA', opts ?? { year: 'numeric', month: 'short', day: 'numeric' }).format(d)
+      return new Intl.DateTimeFormat(lang === 'fa' ? (SUITE ? 'fa-IR-u-ca-gregory' : 'fa-IR') : 'en-CA', opts ?? { year: 'numeric', month: 'short', day: 'numeric' }).format(d)
     },
   }), [lang, setLang])
   return <I18nCtx.Provider value={value}>{children}</I18nCtx.Provider>

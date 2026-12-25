@@ -24,6 +24,17 @@ function writeUsers(u: StoredUser[]) { localStorage.setItem(USERS, JSON.stringif
 
 const toAuth = (u: StoredUser): AuthUser => ({ id: u.id, email: u.email, name: u.name })
 
+/** Accounts left in this browser by the earlier, device-only version. */
+export function localAccounts(): { label: string; data: UserData }[] {
+  return readUsers().filter((u) => u.email !== 'demo@smartfit.local').flatMap((u) => {
+    try {
+      const raw = localStorage.getItem(dataKey(u.id))
+      const data = raw ? migrate(JSON.parse(raw)) : null
+      return data?.profile ? [{ label: u.name || u.email, data }] : []
+    } catch { return [] }
+  })
+}
+
 export function createLocalBackend(): Backend {
   return {
     mode: 'local',

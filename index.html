@@ -7,11 +7,14 @@
     <meta name="theme-color" content="#059669" />
     <meta name="description" content="SmartFit Nutrition – personal diet and fitness planner with Iranian and international recipes. Developed by Iman Kiani." />
     <meta name="author" content="Iman Kiani – imankiani.com" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="SmartFit" />
     <title>SmartFit Nutrition</title>
     <script>
       (function () {
         try {
           var s = JSON.parse(localStorage.getItem('smartfit:prefs') || '{}');
+          s.lang = s.lang || localStorage.getItem('wl');
           var dark = s.theme === 'dark' || (s.theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
           if (dark) document.documentElement.classList.add('dark');
           if (s.lang === 'fa') { document.documentElement.lang = 'fa'; document.documentElement.dir = 'rtl'; }

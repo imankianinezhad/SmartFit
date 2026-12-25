@@ -1,5 +1,6 @@
 import type { Backend } from './types'
 import { createLocalBackend } from './local'
+import { SUITE } from '@/lib/suite'
 
 export type { Backend } from './types'
 
@@ -17,6 +18,7 @@ export async function initBackend(): Promise<Backend> {
       const { createSupabaseBackend } = await import('./supabase')
       return await createSupabaseBackend(url, key)
     } catch (e) {
+      if (SUITE) throw e // never fall back to a separate, device-only account
       console.error('[SmartFit] Supabase init failed, falling back to local mode', e)
     }
   }

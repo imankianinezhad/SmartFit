@@ -1,4 +1,4 @@
-import type { AuthUser, UserData } from '@/types'
+import type { AuthUser, RowChanges, UserData } from '@/types'
 
 export type CollectionKey = 'foodLog' | 'water' | 'plans' | 'supplements' | 'supplementLogs' | 'workouts' | 'progress' | 'customFoods'
 export const COLLECTIONS: CollectionKey[] = ['foodLog', 'water', 'plans', 'supplements', 'supplementLogs', 'workouts', 'progress', 'customFoods']
@@ -18,7 +18,7 @@ export interface Backend {
   signIn(email: string, password: string): Promise<AuthUser>
   signOut(): Promise<void>
   loadData(userId: string): Promise<UserData>
-  saveData(userId: string, data: UserData, changed: (keyof UserData)[]): Promise<void>
+  saveData(userId: string, data: UserData, changed: (keyof UserData)[], rows?: RowChanges): Promise<void>
   deleteAllData(userId: string): Promise<void>
   /** Create a share link; returns an absolute URL. */
   createShare(userId: string, payload: SharePayload, days: number): Promise<string>

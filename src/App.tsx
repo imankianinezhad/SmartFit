@@ -1,7 +1,7 @@
-import { lazy, Suspense, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
-import { I18nProvider } from '@/i18n/I18nProvider'
+import { I18nProvider, useI18n } from '@/i18n/I18nProvider'
 import { AppStoreProvider, useStore } from '@/store/AppStore'
 import { ThemeProvider } from '@/components/Theme'
 import { ToastProvider } from '@/components/Toast'
@@ -15,6 +15,9 @@ import Recipes from '@/pages/Recipes'
 import SimpleCook from '@/pages/SimpleCook'
 import SimplePreferences from '@/pages/SimplePreferences'
 import { useUiMode } from '@/hooks/useUiMode'
+import { OldData } from '@/components/OldData'
+import { Button } from '@/components/ui'
+import { SUITE, WORKOUT_URL } from '@/lib/suite'
 
 const FoodLog = lazy(() => import('@/pages/FoodLog'))
 const Calculator = lazy(() => import('@/pages/Calculator'))
@@ -39,11 +42,33 @@ function Home() {
   return mode === 'simple' ? <SimpleCook /> : <Dashboard />
 }
 
+/** Signed in, but the data could not be read. Never show onboarding here: it would overwrite the saved profile. */
+function LoadError({ error }: { error: unknown }) {
+  const { t } = useI18n()
+  const code = (error as { code?: string } | null)?.code
+  const missing = code === 'PGRST205' || code === 'PGRST204' || code === '42P01' || code === '42703'
+  return (
+    <div className="grid min-h-screen place-items-center p-4 text-center">
+      <div className="max-w-sm space-y-4">
+        <h1 className="text-xl font-bold">{t('suite.errTitle')}</h1>
+        <p className="text-slate-500">{t(missing ? 'suite.errTables' : 'suite.errText')}</p>
+        <div className="flex justify-center gap-2">
+          <Button onClick={() => location.reload()}>{t('suite.retry')}</Button>
+          <Button variant="outline" onClick={() => location.assign(WORKOUT_URL)}>{t('nav.gym')}</Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function Gate({ children }: { children: ReactNode }) {
-  const { ready, user, data } = useStore()
-  if (!ready) return <div className="grid min-h-screen place-items-center"><Loader2 className="h-8 w-8 animate-spin text-brand-600" /></div>
+  const { ready, user, data, loadError } = useStore()
+  const toLogin = SUITE && ready && !user && !loadError
+  useEffect(() => { if (toLogin) location.replace(`${WORKOUT_URL}?next=nutrition`) }, [toLogin])
+  if (SUITE && loadError) return <LoadError error={loadError} />
+  if (!ready || toLogin) return <div className="grid min-h-screen place-items-center"><Loader2 className="h-8 w-8 animate-spin text-brand-600" /></div>
   if (!user) return <AuthPage />
-  if (!data.profile) return <Layout>{(data.settings.uiMode ?? 'simple') === 'simple' ? <SimplePreferences onboarding /> : <ProfilePage onboarding />}</Layout>
+  if (!data.profile) return <Layout>{SUITE && <OldData />}{(data.settings.uiMode ?? 'simple') === 'simple' ? <SimplePreferences onboarding /> : <ProfilePage onboarding />}</Layout>
   return <>{children}</>
 }
 

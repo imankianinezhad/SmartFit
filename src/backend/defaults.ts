@@ -17,14 +17,18 @@ export function emptyData(): UserData {
   }
 }
 
+let knownWeight: number | null = null
+/** Body weight already set in the workout app; used to prefill a new nutrition profile. */
+export function setKnownWeight(kg: number | null) { knownWeight = kg && kg >= 30 && kg <= 300 ? kg : null }
+
 export function defaultProfile(name = ''): Profile {
   return {
     name,
     age: 30,
     sex: 'male',
     heightCm: 175,
-    weightKg: 80,
-    targetWeightKg: 75,
+    weightKg: knownWeight ?? 80,
+    targetWeightKg: knownWeight ?? 75,
     activity: 'moderate',
     exerciseDaysPerWeek: 3,
     resistanceDaysPerWeek: 3,

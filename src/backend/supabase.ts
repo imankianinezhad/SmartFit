@@ -1,7 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { UserData } from '@/types'
+import type { RowChanges, UserData } from '@/types'
 import { AuthError, COLLECTIONS, type Backend, type CollectionKey, type SharePayload } from './types'
-import { emptyData, migrate } from './defaults'
+import { emptyData, migrate, setKnownWeight } from './defaults'
+import { gymToWorkout, isGym, type GymSession } from './gym'
+import { SESSION_KEY, SUITE } from '@/lib/suite'
 import { randomHex } from './crypto'
 
 /**
@@ -32,7 +34,20 @@ function mapAuthError(e: { message?: string; status?: number } | null): AuthErro
 
 export async function createSupabaseBackend(url: string, anonKey: string): Promise<Backend> {
   const { createClient } = await import('@supabase/supabase-js')
-  const sb: SupabaseClient = createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true } })
+  const sb: SupabaseClient = createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true, ...(SUITE ? { storageKey: SESSION_KEY } : {}) } })
+
+  /** Supabase returns at most 1000 rows per request; read every page. */
+  const readAll = async <T,>(table: string, columns: string, userId: string, order: string[]): Promise<T[]> => {
+    const out: T[] = []
+    for (let from = 0; ; from += 1000) {
+      let q = sb.from(table).select(columns).eq('user_id', userId)
+      for (const o of order) q = q.order(o)
+      const { data, error } = await q.range(from, from + 999)
+      if (error) throw error
+      out.push(...((data ?? []) as T[]))
+      if ((data ?? []).length < 1000) return out
+    }
+  }
 
   const toUser = (u: { id: string; email?: string; user_metadata?: Record<string, unknown> }) => ({
     id: u.id,
@@ -59,11 +74,15 @@ export async function createSupabaseBackend(url: string, anonKey: string): Promi
       return toUser(data.user)
     },
     async signOut() {
-      await sb.auth.signOut()
+      await sb.auth.signOut({ scope: 'local' })
+      if (SUITE) localStorage.removeItem('wcu') // the workout app's "signed in as" marker
     },
     async loadData(userId) {
       const out = emptyData()
-      const { data: prof } = await sb.from('profiles').select('*').eq('user_id', userId).maybeSingle()
+      const { data: prof, error: profError } = await sb.from('profiles').select('*').eq('user_id', userId).maybeSingle()
+      // Never continue with an empty profile after a failed read: saving it would erase the real one.
+      if (profError) throw profError
+      if (SUITE) setKnownWeight(prof?.weight_kg ? Number(prof.weight_kg) : null)
       if (prof) {
         out.profile = prof.profile ?? null
         out.settings = { ...out.settings, ...(prof.settings ?? {}) }
@@ -72,14 +91,25 @@ export async function createSupabaseBackend(url: string, anonKey: string): Promi
       }
       await Promise.all(
         COLLECTIONS.map(async (key) => {
-          const { data, error } = await sb.from(TABLES[key]).select('data').eq('user_id', userId)
-          if (error) throw error
-          ;(out[key] as unknown[]) = (data ?? []).map((r: { data: unknown }) => r.data)
+          const rows = await readAll<{ data: unknown }>(TABLES[key], 'data', userId, ['id'])
+          ;(out[key] as unknown[]) = rows.map((r) => r.data)
         }),
       )
+      if (SUITE) {
+        // Weight is shared with the workout app; whichever app changed it last wins.
+        const kg = Number(prof?.weight_kg)
+        if (out.profile && kg >= 30 && kg <= 300) out.profile = { ...out.profile, weightKg: kg }
+        try {
+          const time = out.profile?.workoutTime || '18:00'
+          const gym = await readAll<GymSession>('sessions', 'date,day,data', userId, ['date', 'day'])
+          out.workouts = [...out.workouts.filter((w) => !isGym(w.id)), ...gym.map((g) => gymToWorkout(g, time)).filter((w) => w !== null)]
+        } catch (e) {
+          console.warn('[SmartFit] workout sessions unavailable', e)
+        }
+      }
       return migrate(out)
     },
-    async saveData(userId, data: UserData, changed) {
+    async saveData(userId, data: UserData, changed, touched?: RowChanges) {
       const profileKeys: (keyof UserData)[] = ['profile', 'settings', 'favorites', 'activePlanId']
       if (changed.some((k) => profileKeys.includes(k))) {
         const { error } = await sb.from('profiles').upsert({
@@ -88,29 +118,38 @@ export async function createSupabaseBackend(url: string, anonKey: string): Promi
           settings: data.settings,
           favorites: data.favorites,
           active_plan_id: data.activePlanId,
+          ...(SUITE && data.profile && changed.includes('profile') ? { weight_kg: data.profile.weightKg } : {}),
           updated_at: new Date().toISOString(),
         }, { onConflict: 'user_id' })
         if (error) throw error
       }
       for (const key of COLLECTIONS) {
         if (!changed.includes(key)) continue
-        const items = data[key] as { id: string; date?: string; startDate?: string }[]
+        const up = touched?.[key]?.upsert
+        const items = (data[key] as { id: string; date?: string; startDate?: string }[]).filter((it) => !isGym(it.id) && (!up || up.has(it.id)))
         const rows = items.map((it) => ({ id: it.id, user_id: userId, date: it.date ?? it.startDate ?? null, data: it, updated_at: new Date().toISOString() }))
-        if (rows.length) {
-          const { error } = await sb.from(TABLES[key]).upsert(rows, { onConflict: 'user_id,id' })
+        for (let i = 0; i < rows.length; i += 200) {
+          const { error } = await sb.from(TABLES[key]).upsert(rows.slice(i, i + 200), { onConflict: 'user_id,id' })
           if (error) throw error
         }
-        // Delete rows that were removed locally.
-        const { data: existing } = await sb.from(TABLES[key]).select('id').eq('user_id', userId)
-        const keep = new Set(items.map((i) => i.id))
-        const gone = (existing ?? []).map((r: { id: string }) => r.id).filter((id) => !keep.has(id))
-        if (gone.length) await sb.from(TABLES[key]).delete().in('id', gone).eq('user_id', userId)
+        // Only delete what was removed here; rows added on another device stay.
+        const gone = [...(touched?.[key]?.remove ?? [])].filter((id) => !isGym(id))
+        for (let i = 0; i < gone.length; i += 100) {
+          const { error } = await sb.from(TABLES[key]).delete().in('id', gone.slice(i, i + 100)).eq('user_id', userId)
+          if (error) throw error
+        }
       }
     },
     async deleteAllData(userId) {
-      for (const key of COLLECTIONS) await sb.from(TABLES[key]).delete().eq('user_id', userId)
-      await sb.from('shared_links').delete().eq('user_id', userId)
-      await sb.from('profiles').delete().eq('user_id', userId)
+      const must = async (q: PromiseLike<{ error: unknown }>) => { const { error } = await q; if (error) throw error }
+      for (const key of COLLECTIONS) await must(sb.from(TABLES[key]).delete().eq('user_id', userId))
+      await must(sb.from('shared_links').delete().eq('user_id', userId))
+      if (SUITE) {
+        // The row also holds the workout app's body weight, so clear only the nutrition part.
+        await must(sb.from('profiles').update({ profile: null, settings: {}, favorites: [], active_plan_id: null }).eq('user_id', userId))
+        return
+      }
+      await must(sb.from('profiles').delete().eq('user_id', userId))
       await sb.auth.signOut()
     },
     async createShare(userId, payload: SharePayload, days) {

@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
 /**
- * End-to-end tests run against the production build (`npm run build && npm run test:e2e`).
+ * End-to-end tests run against the production build (`npm run build:local && npm run test:e2e`).
  * Set PW_CHROME=/path/to/chrome to use a system browser instead of `npx playwright install chromium`.
  */
 const executablePath = process.env.PW_CHROME || undefined

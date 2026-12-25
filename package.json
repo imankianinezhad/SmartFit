@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && vite build --mode suite && node scripts/copy-workout.mjs",
+    "build:local": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
     "typecheck": "tsc -b",

@@ -27,6 +27,10 @@ Also: [Nutrition methodology](#nutrition-methodology) · [Testing](#testing) · 
 
 ---
 
+## Combined site: workout + nutrition
+
+`npm run build` creates one static site in `dist/`: the workout app (`workout/index.html`) on the front page and SmartFit under `/nutrition/`. Both use the same Supabase project and the same sign-in. Run `supabase/setup.sql` once in the Supabase SQL Editor; it is safe to repeat. `npm run build:local` still builds the original standalone SmartFit, and the Playwright tests use that build.
+
 ## 1. Project overview
 
 SmartFit builds personalised calorie, protein, carbohydrate, fat, fibre and water targets from a detailed profile, then helps you hit them with a food log, an Iranian + international recipe library, a smart recipe finder, daily and 7/14/30-day meal plans with grocery lists, a supplement planner, micronutrient analysis, workout nutrition and progress tracking. Every screen, notification, chart label, recipe and report is available in English and Persian.
@@ -197,7 +201,7 @@ All values are rounded estimates; household measures are approximate and labelle
 
 ```bash
 npx playwright install chromium   # once, or set PW_CHROME=/path/to/chrome
-npm run build && npm run test:e2e
+npm run build:local && npm run test:e2e
 ```
 
 ## Security & privacy

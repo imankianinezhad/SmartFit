@@ -10,6 +10,7 @@ import { migrate } from '@/backend/defaults'
 import { buildDemoData } from '@/store/demo'
 import type { UserData } from '@/types'
 import { useUiMode } from '@/hooks/useUiMode'
+import { SUITE, WORKOUT_URL } from '@/lib/suite'
 
 export default function SettingsPage() {
   const { t, lang, setLang } = useI18n()
@@ -94,7 +95,7 @@ export default function SettingsPage() {
               <Button variant="outline" onClick={() => file.current?.click()}><Upload className="h-4 w-4" />{t('settings.import')}</Button>
               <input ref={file} type="file" accept="application/json" className="hidden" onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
               <Button variant="outline" onClick={() => setConfirm('demo')}><Sparkles className="h-4 w-4" />{t('settings.loadDemo')}</Button>
-              <Button variant="danger" onClick={() => setConfirm('delete')}><Trash2 className="h-4 w-4" />{t('settings.deleteAll')}</Button>
+              <Button variant="danger" onClick={() => setConfirm('delete')}><Trash2 className="h-4 w-4" />{t(SUITE ? 'suite.delete' : 'settings.deleteAll')}</Button>
             </div>
           </CardBody>
         </Card>
@@ -107,8 +108,8 @@ export default function SettingsPage() {
           </CardBody>
         </Card>
       </div>
-      <Modal open={confirm === 'delete'} onClose={() => setConfirm(null)} title={t('settings.deleteAll')} footer={<><Button variant="ghost" onClick={() => setConfirm(null)}>{t('common.cancel')}</Button><Button variant="danger" onClick={async () => { if (backend && user) { await backend.deleteAllData(user.id); await signOut() } }}>{t('common.delete')}</Button></>}>
-        <p className="text-sm">{t('settings.deleteConfirm')}</p>
+      <Modal open={confirm === 'delete'} onClose={() => setConfirm(null)} title={t(SUITE ? 'suite.delete' : 'settings.deleteAll')} footer={<><Button variant="ghost" onClick={() => setConfirm(null)}>{t('common.cancel')}</Button><Button variant="danger" onClick={async () => { if (backend && user) { try { await backend.deleteAllData(user.id) } catch { return toast(t('common.saveError'), 'error') } if (SUITE) location.assign(WORKOUT_URL); else await signOut() } }}>{t('common.delete')}</Button></>}>
+        <p className="text-sm">{t(SUITE ? 'suite.deleteConfirm' : 'settings.deleteConfirm')}</p>
       </Modal>
       <Modal open={confirm === 'demo'} onClose={() => setConfirm(null)} title={t('settings.loadDemo')} footer={<><Button variant="ghost" onClick={() => setConfirm(null)}>{t('common.cancel')}</Button><Button onClick={() => { replaceAll(buildDemoData(lang)); setConfirm(null); toast(t('settings.demoLoaded')) }}>{t('common.confirm')}</Button></>}>
         <p className="text-sm">{t('settings.demoConfirm')}</p>
