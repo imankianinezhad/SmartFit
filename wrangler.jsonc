@@ -1,0 +1,7 @@
+{
+  // One static site: workout app at /, SmartFit nutrition at /nutrition/.
+  // Without this file Cloudflare guesses the folder and publishes only dist/nutrition.
+  "name": "smartfit-nutrition",
+  "compatibility_date": "2026-12-17",
+  "assets": { "directory": "./dist" }
+}
